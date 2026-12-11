@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: 20
 
-      - name: Install ZIP Mount Tools
+      - name: Install Mount Tools
         run: |
           sudo apt-get update
           sudo apt-get install -y archivemount fuse3
@@ -25,41 +25,43 @@ jobs:
       - name: Mount ZIP Without Extracting
         run: |
           mkdir -p "$RUNNER_TEMP/zipmount"
+
           archivemount "$GITHUB_WORKSPACE/maya-part2.zip" "$RUNNER_TEMP/zipmount"
 
           test -f "$RUNNER_TEMP/zipmount/maya-part2/package.json"
           test -f "$RUNNER_TEMP/zipmount/maya-part2/src/index.ts"
+          test -f "$RUNNER_TEMP/zipmount/maya-part2/public/voice.mp3"
 
-      - name: Setup Node Project
+      - name: Setup Render Project
         run: |
-          mkdir -p "$RUNNER_TEMP/project"
+          mkdir -p "$GITHUB_WORKSPACE/render-project"
 
-          cp "$RUNNER_TEMP/zipmount/maya-part2/package.json" "$RUNNER_TEMP/project/"
-          cp "$RUNNER_TEMP/zipmount/maya-part2/remotion.config.ts" "$RUNNER_TEMP/project/"
+          cp "$RUNNER_TEMP/zipmount/maya-part2/package.json" "$GITHUB_WORKSPACE/render-project/"
+          cp "$RUNNER_TEMP/zipmount/maya-part2/tsconfig.json" "$GITHUB_WORKSPACE/render-project/"
 
-          cd "$RUNNER_TEMP/project"
-
-          npm install --no-audit --no-fund
-
-          npm install @remotion/google-fonts@^4.0.0 --no-audit --no-fund
-
-          test -f node_modules/@remotion/google-fonts/package.json
+          cd "$GITHUB_WORKSPACE/render-project"
 
           ln -s "$RUNNER_TEMP/zipmount/maya-part2/src" src
           ln -s "$RUNNER_TEMP/zipmount/maya-part2/public" public
 
-      - name: Configure Module Resolution
+          npm install --no-audit --no-fund
+
+      - name: Configure Remotion
         run: |
-          cd "$RUNNER_TEMP/project"
+          cd "$GITHUB_WORKSPACE/render-project"
 
           cat > remotion.config.ts <<'EOF'
           import path from 'node:path';
           import {Config} from '@remotion/cli/config';
 
+          Config.setVideoImageFormat('jpeg');
+          Config.setOverwriteOutput(true);
+
           Config.overrideWebpackConfig((config) => ({
             ...config,
             resolve: {
               ...config.resolve,
+              symlinks: false,
               modules: [
                 path.resolve(process.cwd(), 'node_modules'),
                 ...(config.resolve?.modules ?? ['node_modules']),
@@ -70,19 +72,19 @@ jobs:
 
       - name: Render MP4
         run: |
-          cd "$RUNNER_TEMP/project"
+          cd "$GITHUB_WORKSPACE/render-project"
 
           mkdir -p out
 
           npx remotion render src/index.ts Part2 out/part2.mp4
 
-          test -f out/part2.mp4
+          test -s out/part2.mp4
 
       - name: Upload MP4
         uses: actions/upload-artifact@v4
         with:
           name: maya-part2-mp4
-          path: ${{ runner.temp }}/project/out/part2.mp4
+          path: render-project/out/part2.mp4
           if-no-files-found: error
           retention-days: 7
 
