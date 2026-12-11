@@ -1,0 +1,92 @@
+
+name: Render Maya Part 2
+
+on:
+  workflow_dispatch:
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install ZIP Mount Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y archivemount fuse3
+
+      - name: Mount ZIP Without Extracting
+        run: |
+          mkdir -p "$RUNNER_TEMP/zipmount"
+          archivemount "$GITHUB_WORKSPACE/maya-part2.zip" "$RUNNER_TEMP/zipmount"
+
+          test -f "$RUNNER_TEMP/zipmount/maya-part2/package.json"
+          test -f "$RUNNER_TEMP/zipmount/maya-part2/src/index.ts"
+
+      - name: Setup Node Project
+        run: |
+          mkdir -p "$RUNNER_TEMP/project"
+
+          cp "$RUNNER_TEMP/zipmount/maya-part2/package.json" "$RUNNER_TEMP/project/"
+          cp "$RUNNER_TEMP/zipmount/maya-part2/remotion.config.ts" "$RUNNER_TEMP/project/"
+
+          cd "$RUNNER_TEMP/project"
+
+          npm install --no-audit --no-fund
+
+          npm install @remotion/google-fonts@^4.0.0 --no-audit --no-fund
+
+          test -f node_modules/@remotion/google-fonts/package.json
+
+          ln -s "$RUNNER_TEMP/zipmount/maya-part2/src" src
+          ln -s "$RUNNER_TEMP/zipmount/maya-part2/public" public
+
+      - name: Configure Module Resolution
+        run: |
+          cd "$RUNNER_TEMP/project"
+
+          cat > remotion.config.ts <<'EOF'
+          import path from 'node:path';
+          import {Config} from '@remotion/cli/config';
+
+          Config.overrideWebpackConfig((config) => ({
+            ...config,
+            resolve: {
+              ...config.resolve,
+              modules: [
+                path.resolve(process.cwd(), 'node_modules'),
+                ...(config.resolve?.modules ?? ['node_modules']),
+              ],
+            },
+          }));
+          EOF
+
+      - name: Render MP4
+        run: |
+          cd "$RUNNER_TEMP/project"
+
+          mkdir -p out
+
+          npx remotion render src/index.ts Part2 out/part2.mp4
+
+          test -f out/part2.mp4
+
+      - name: Upload MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: maya-part2-mp4
+          path: ${{ runner.temp }}/project/out/part2.mp4
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Unmount ZIP
+        if: always()
+        run: |
+          fusermount3 -u "$RUNNER_TEMP/zipmount" || true
